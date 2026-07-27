@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ESP32 MNIST Digit Predictor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg: #0a0b0d;
+    --bg-elevated: #131519;
+    --panel: #16181c;
+    --border: #24272d;
+    --border-soft: #1c1e23;
+    --text: #f2f4f5;
+    --text-dim: #868d96;
+    --text-faint: #4c5158;
+    --accent: #b6ff3c;
+    --accent-dim: rgba(182,255,60,0.16);
+    --accent-glow: rgba(182,255,60,0.35);
+    --black-on-accent: #0a0b0d;
+    --shadow: rgba(0,0,0,0.5);
+    --danger: #ff5c5c;
+  }
+
+  body.light{
+    --bg: #f0f2ee;
+    --bg-elevated: #ffffff;
+    --panel: #ffffff;
+    --border: #d8dcd3;
+    --border-soft: #e4e7e0;
+    --text: #14161a;
+    --text-dim: #6b7178;
+    --text-faint: #a2a7ad;
+    --accent: #5da617;
+    --accent-dim: rgba(93,166,23,0.10);
+    --accent-glow: rgba(93,166,23,0.28);
+    --black-on-accent: #0a0b0d;
+    --shadow: rgba(20,22,24,0.08);
+  }
+
+  *{ box-sizing: border-box; }
+
+  html, body{
+    margin:0; padding:0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'IBM Plex Mono', monospace;
+    transition: background 0.35s ease, color 0.35s ease;
+    min-height:100vh;
+  }
+
+  body{
+    background-image:
+      linear-gradient(var(--border-soft) 1px, transparent 1px),
+      linear-gradient(90deg, var(--border-soft) 1px, transparent 1px);
+    background-size: 42px 42px;
+    background-position: center;
+  }
+
+  .wrap{
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 28px 20px 60px;
+    display:flex;
+    flex-direction:column;
+    min-height:100vh;
+  }
+
+  /* HEADER */
+  header{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:16px;
+    margin-bottom: 22px;
+  }
+
+  .brand{
+    display:flex;
+    flex-direction:column;
+    gap:4px;
+  }
+
+  .eyebrow{
+    font-size:11px;
+    letter-spacing:0.18em;
+    color: var(--accent);
+    text-transform:uppercase;
+    font-weight:600;
+  }
+
+  h1{
+    font-family:'Space Grotesk', sans-serif;
+    font-size: clamp(20px, 4vw, 27px);
+    font-weight:600;
+    margin:0;
+    letter-spacing:-0.01em;
+  }
+
+  /* TOGGLE */
+  .toggle{
+    position:relative;
+    width:56px;
+    height:30px;
+    border-radius:20px;
+    background: var(--bg-elevated);
+    border:1px solid var(--border);
+    cursor:pointer;
+    flex-shrink:0;
+    padding:3px;
+    display:flex;
+    align-items:center;
+  }
+  .toggle .knob{
+    width:22px; height:22px;
+    border-radius:50%;
+    background: var(--accent);
+    box-shadow: 0 0 12px var(--accent-glow);
+    transition: transform 0.3s cubic-bezier(.4,0,.2,1);
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    font-size:11px;
+  }
+  body.light .toggle .knob{ transform: translateX(26px); }
+
+  /* DEVICE CONNECTION BAR */
+  .device-bar{
+    display:flex;
+    align-items:center;
+    gap:8px;
+    background: var(--bg-elevated);
+    border:1px solid var(--border);
+    border-radius:10px;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+  }
+  .device-bar .device-dot{
+    width:8px; height:8px;
+    border-radius:50%;
+    background: var(--text-faint);
+    flex-shrink:0;
+    transition: background 0.25s ease;
+  }
+  .device-bar .device-dot.connected{
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--accent-glow);
+    animation: pulse 1.8s ease-in-out infinite;
+  }
+  .device-bar .device-dot.error{ background: var(--danger); }
+
+  .device-bar input{
+    flex:1;
+    min-width:0;
+    background: transparent;
+    border:none;
+    color: var(--text);
+    font-family:'IBM Plex Mono', monospace;
+    font-size:13px;
+    outline:none;
+    padding: 2px 0;
+  }
+  .device-bar input::placeholder{ color: var(--text-faint); }
+
+  .device-bar button{
+    background: var(--accent);
+    color: var(--black-on-accent);
+    border:none;
+    border-radius:7px;
+    padding: 7px 14px;
+    font-family:'Space Grotesk', sans-serif;
+    font-weight:600;
+    font-size:12px;
+    cursor:pointer;
+    flex-shrink:0;
+    transition: opacity 0.2s ease;
+  }
+  .device-bar button:hover{ opacity:0.85; }
+  .device-bar button:active{ opacity:0.7; }
+
+  .device-hint{
+    font-size:11px;
+    color: var(--text-faint);
+    margin: 0 0 30px 2px;
+  }
+
+  /* IMAGE / VIEWFINDER */
+  .viewfinder{
+    position:relative;
+    background: var(--bg-elevated);
+    border:1px solid var(--border);
+    border-radius:14px;
+    aspect-ratio: 1 / 1;
+    max-width: 340px;
+    width:100%;
+    margin: 0 auto 14px;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    box-shadow: 0 0 0 1px var(--border-soft), 0 22px 50px -20px var(--shadow);
+    overflow:hidden;
+  }
+
+  .viewfinder::before{
+    content:"";
+    position:absolute;
+    inset:0;
+    background:
+      repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(182,255,60,0.02) 3px, rgba(182,255,60,0.02) 4px);
+    pointer-events:none;
+  }
+
+  .corner{
+    position:absolute;
+    width:22px; height:22px;
+    border: 2px solid var(--accent);
+    opacity:0.85;
+    filter: drop-shadow(0 0 6px var(--accent-glow));
+    animation: corner-pulse 2.4s ease-in-out infinite;
+  }
+
+  @keyframes corner-pulse{
+    0%, 100%{ opacity:0.6; filter: drop-shadow(0 0 4px var(--accent-glow)); }
+    50%{ opacity:1; filter: drop-shadow(0 0 12px var(--accent-glow)); }
+  }
+  .corner.tl{ top:10px; left:10px; border-right:none; border-bottom:none; border-radius:6px 0 0 0; }
+  .corner.tr{ top:10px; right:10px; border-left:none; border-bottom:none; border-radius:0 6px 0 0; }
+  .corner.bl{ bottom:10px; left:10px; border-right:none; border-top:none; border-radius:0 0 0 6px; }
+  .corner.br{ bottom:10px; right:10px; border-left:none; border-top:none; border-radius:0 0 6px 0; }
+
+  .placeholder-glyph{
+    color: var(--text-faint);
+    font-size:12px;
+    letter-spacing:0.08em;
+    text-transform:uppercase;
+    text-align:center;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    gap:10px;
+  }
+  .placeholder-glyph svg{
+    opacity:0.5;
+    color: var(--accent);
+    animation: glyph-pulse 2.4s ease-in-out infinite;
+  }
+
+  @keyframes glyph-pulse{
+    0%, 100%{ opacity:0.35; filter: drop-shadow(0 0 2px var(--accent-glow)); }
+    50%{ opacity:0.9; filter: drop-shadow(0 0 10px var(--accent-glow)); }
+  }
+
+  .feed-caption{
+    text-align:center;
+    font-size:12px;
+    color: var(--text-dim);
+    margin: 0 0 36px;
+    letter-spacing:0.02em;
+  }
+  .feed-caption span{ color:var(--text); font-weight:600; }
+
+  /* SECTION LABEL */
+  .section-label{
+    font-size:11px;
+    letter-spacing:0.16em;
+    text-transform:uppercase;
+    color: var(--text-dim);
+    text-align:center;
+    margin-bottom:16px;
+  }
+
+  /* DIGIT GRID */
+  .digit-grid{
+    display:flex;
+    flex-wrap:wrap;
+    justify-content:center;
+    gap:10px;
+    margin-bottom: 48px;
+  }
+
+  .digit-box{
+    width: 54px;
+    height: 54px;
+    border-radius:10px;
+    background: var(--bg-elevated);
+    border:1px solid var(--border);
+    color: var(--text);
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    font-family:'Space Grotesk', sans-serif;
+    font-size:22px;
+    font-weight:700;
+    transition: all 0.25s ease;
+    position:relative;
+  }
+
+  .digit-box.active{
+    background: var(--accent);
+    color: var(--black-on-accent);
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent-glow), 0 0 26px var(--accent-glow);
+    transform: translateY(-3px);
+  }
+
+  .digit-box.active::after{
+    content:"PREDICTED";
+    position:absolute;
+    bottom:-20px;
+    left:50%;
+    transform: translateX(-50%);
+    font-size:8px;
+    letter-spacing:0.12em;
+    color: var(--accent);
+    white-space:nowrap;
+    font-weight:600;
+  }
+
+  /* CONFIDENCE */
+  .confidence-row{
+    max-width:400px;
+    margin: 0 auto 56px;
+    display:flex;
+    align-items:flex-start;
+    justify-content:center;
+    gap: 96px;
+    border-top:1px solid var(--border-soft);
+    border-bottom:1px solid var(--border-soft);
+    padding: 16px 4px;
+  }
+  .confidence-stat{
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    text-align:center;
+    gap:6px;
+  }
+  .confidence-stat span{
+    font-size:11px;
+    letter-spacing:0.06em;
+    text-transform:uppercase;
+    color:var(--text-dim);
+  }
+  .confidence-stat b{
+    color: var(--accent);
+    font-family:'Space Grotesk', sans-serif;
+    font-size:20px;
+    font-weight:700;
+  }
+
+  /* FOOTER STATUS */
+  footer{
+    margin-top:auto;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    gap:10px;
+    padding-top: 24px;
+  }
+
+  .dot{
+    width:9px; height:9px;
+    border-radius:50%;
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--accent-glow);
+    animation: pulse 1.8s ease-in-out infinite;
+    flex-shrink:0;
+  }
+
+  @keyframes pulse{
+    0%, 100%{ opacity:1; box-shadow:0 0 6px var(--accent-glow); }
+    50%{ opacity:0.4; box-shadow:0 0 14px var(--accent-glow); }
+  }
+
+  .status-text{
+    font-size:12px;
+    letter-spacing:0.03em;
+    color: var(--text-dim);
+  }
+  .status-text b{ color: var(--text); font-weight:600; }
+
+  @media (max-width: 420px){
+    .digit-box{ width:46px; height:46px; font-size:19px; }
+    .digit-grid{ gap:8px; }
+  }
+
+  @media (prefers-reduced-motion: reduce){
+    .dot{ animation:none; }
+    .digit-box, .toggle .knob{ transition:none; }
+  }
+
+  a, button{ font-family:inherit; }
+  :focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <span class="eyebrow">AI Thinker &middot; ESP32-CAM</span>
+        <h1>MNIST Digit Predictor</h1>
+      </div>
+      <button class="toggle" id="themeToggle" aria-label="Toggle light and dark mode">
+        <div class="knob"></div>
+      </button>
+    </header>
+
+    <div class="device-bar">
+      <div class="device-dot" id="deviceDot"></div>
+      <input id="deviceAddress" type="text" placeholder="esp32cam.local or 192.168.1.42" spellcheck="false">
+      <button id="connectBtn">Connect</button>
+    </div>
+    <p class="device-hint" id="deviceHint">Enter the ESP32's address on your network, then hit Connect.</p>
+
+    <div class="viewfinder" id="viewfinder">
+      <div class="corner tl"></div>
+      <div class="corner tr"></div>
+      <div class="corner bl"></div>
+      <div class="corner br"></div>
+      <img id="camFeed" alt="Live capture from ESP32-CAM" style="display:none; width:100%; height:100%; object-fit:cover;">
+      <div class="placeholder-glyph" id="placeholderGlyph">
+        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M4 8V6a2 2 0 0 1 2-2h2M4 16v2a2 2 0 0 0 2 2h2M20 8V6a2 2 0 0 0-2-2h-2M20 16v2a2 2 0 0 1-2 2h-2"/>
+          <circle cx="12" cy="12" r="3.2"/>
+        </svg>
+        awaiting capture
+      </div>
+    </div>
+    <p class="feed-caption">Last frame from <span id="feedSource">&ndash;</span> &middot; 28&times;28 grayscale</p>
+
+    <p class="section-label">Prediction</p>
+    <div class="digit-grid" id="digitGrid">
+      <div class="digit-box" data-digit="0">0</div>
+      <div class="digit-box" data-digit="1">1</div>
+      <div class="digit-box" data-digit="2">2</div>
+      <div class="digit-box" data-digit="3">3</div>
+      <div class="digit-box" data-digit="4">4</div>
+      <div class="digit-box" data-digit="5">5</div>
+      <div class="digit-box" data-digit="6">6</div>
+      <div class="digit-box" data-digit="7">7</div>
+      <div class="digit-box" data-digit="8">8</div>
+      <div class="digit-box" data-digit="9">9</div>
+    </div>
+
+    <div class="confidence-row">
+      <div class="confidence-stat">
+        <span>Model confidence</span>
+        <b id="confVal">&ndash;</b>
+      </div>
+      <div class="confidence-stat">
+        <span>Inference time</span>
+        <b id="infVal">&ndash;</b>
+      </div>
+    </div>
+
+    <footer>
+      <div class="dot" id="statusDot"></div>
+      <span class="status-text">ESP32 AI Thinker: <b id="statusLabel">Not connected</b></span>
+    </footer>
+  </div>
+
+  <script>
+    // Toggle light / dark mode
+    document.getElementById('themeToggle').addEventListener('click', function(){
+      document.body.classList.toggle('light');
+    });
+
+    function setActiveDigit(n){
+      document.querySelectorAll('.digit-box').forEach(function(box){
+        box.classList.toggle('active', box.dataset.digit === String(n));
+      });
+    }
+    window.setActiveDigit = setActiveDigit;
+
+    // ---------------------------------------------------------------------
+    // Device connection — this page is standalone. It talks to the ESP32
+    // over your LAN by address, the same way any dashboard talks to a
+    // device's REST API. No relative URLs, no page-serving from the board.
+    // ---------------------------------------------------------------------
+    const POLL_MS = 1000;
+    const STORAGE_KEY = 'esp32_mnist_device_address';
+
+    const addressInput     = document.getElementById('deviceAddress');
+    const connectBtn        = document.getElementById('connectBtn');
+    const deviceDot          = document.getElementById('deviceDot');
+    const deviceHint         = document.getElementById('deviceHint');
+    const feedSource         = document.getElementById('feedSource');
+    const camFeed             = document.getElementById('camFeed');
+    const placeholderGlyph    = document.getElementById('placeholderGlyph');
+    const confVal             = document.getElementById('confVal');
+    const infVal               = document.getElementById('infVal');
+    const statusDot            = document.getElementById('statusDot');
+    const statusLabel          = document.getElementById('statusLabel');
+
+    let pollTimer = null;
+    let baseUrl = null;
+
+    function setOnline(isOnline){
+      statusLabel.textContent = isOnline ? 'Online' : 'Offline';
+      statusDot.style.background = isOnline ? 'var(--accent)' : 'var(--text-faint)';
+      statusDot.style.animationPlayState = isOnline ? 'running' : 'paused';
+      deviceDot.classList.toggle('connected', isOnline);
+      deviceDot.classList.toggle('error', !isOnline && baseUrl !== null);
+    }
+
+    function refreshCapture(){
+      const img = new Image();
+      img.onload = function(){
+        camFeed.src = img.src;
+        camFeed.style.display = 'block';
+        placeholderGlyph.style.display = 'none';
+        // Only fetch the prediction once the matching frame has actually
+        // loaded — keeps capture and predict from hitting the camera at
+        // the same time.
+        refreshPrediction();
+      };
+      img.onerror = function(){
+        camFeed.style.display = 'none';
+        placeholderGlyph.style.display = 'flex';
+        setOnline(false);
+      };
+      img.src = baseUrl + '/capture?t=' + Date.now();
+    }
+
+    async function refreshPrediction(){
+      try{
+        const res = await fetch(baseUrl + '/predict', { cache: 'no-store' });
+        if(!res.ok) throw new Error('bad response');
+        const data = await res.json();
+        setActiveDigit(data.digit);
+        confVal.textContent = data.confidence.toFixed(1) + '%';
+        infVal.textContent = data.inference_ms + 'ms';
+        setOnline(true);
+      }catch(err){
+        setOnline(false);
+      }
+    }
+
+    function pollLoop(){
+      refreshCapture(); // chains into refreshPrediction() on load
+    }
+
+    function connect(address){
+      if(!address) return;
+      // Be forgiving of what the user types: strip any http(s):// prefix
+      // and trailing slashes so we never end up with a malformed
+      // double-protocol URL like "http://http://192.168.1.37".
+      address = address.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+      if(!address) return;
+      if(pollTimer) clearInterval(pollTimer);
+      baseUrl = 'http://' + address;
+      feedSource.textContent = address;
+      deviceHint.textContent = 'Connecting to ' + address + '\u2026';
+      localStorage.setItem(STORAGE_KEY, address);
+      pollLoop();
+      pollTimer = setInterval(pollLoop, POLL_MS);
+    }
+
+    connectBtn.addEventListener('click', function(){
+      connect(addressInput.value.trim());
+    });
+    addressInput.addEventListener('keydown', function(e){
+      if(e.key === 'Enter') connect(addressInput.value.trim());
+    });
+
+    // Reconnect automatically to whatever address was used last time
+    const savedAddress = localStorage.getItem(STORAGE_KEY);
+    if(savedAddress){
+      addressInput.value = savedAddress;
+      connect(savedAddress);
+    }
+  </script>
+</body>
+</html>
